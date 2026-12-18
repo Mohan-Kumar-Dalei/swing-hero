@@ -280,15 +280,20 @@ vGlowAmt = seam;`)
     const pose = this.fromJoints(this.pose), o = this.core.length * 4;
     // the holder already rides on hero.body, so the hips carry no extra offset
     pose[o] = pose[o + 1] = pose[o + 2] = 0;
-    const ov = this.overlay;
-    if (ov && ov.w > 0.001 && this.clips && this.clips.has(ov.name)) {
-      const c = this.clips.sample(ov.name, ov.t, this.clipPose);
-      // keep the clip's hip height, drop its travel: the physics moves the hero
-      const v = (this._cv || (this._cv = new THREE.Vector3())).set(c[o], c[o + 1], c[o + 2]).applyQuaternion(this.rig.rootQ);
-      v.x = 0; v.z = 0;
-      v.applyQuaternion(this.rig.rootQi);
-      c[o] = v.x; c[o + 1] = v.y; c[o + 2] = v.z;
-      mixPose(pose, c, ov.w);
+    // baked clips on top, in order (a later one crossfades over an earlier one)
+    const list = !this.overlay ? null : Array.isArray(this.overlay) ? this.overlay : [this.overlay];
+    if (list && this.clips) {
+      for (const ov of list) {
+        if (!ov || ov.w <= 0.001 || !this.clips.has(ov.name)) continue;
+        const c = this.clips.sample(ov.name, ov.t, this.clipPose);
+        // keep the clip's hip height (unless it is airborne), drop its travel: the physics moves the hero
+        const v = (this._cv || (this._cv = new THREE.Vector3())).set(c[o], c[o + 1], c[o + 2]).applyQuaternion(this.rig.rootQ);
+        v.x = 0; v.z = 0;
+        if (ov.air) v.y = 0;
+        v.applyQuaternion(this.rig.rootQi);
+        c[o] = v.x; c[o + 1] = v.y; c[o + 2] = v.z;
+        mixPose(pose, c, ov.w, ov.mask);
+      }
     }
     this.apply(pose);
   }

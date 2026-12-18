@@ -47,8 +47,9 @@ const pwa = VitePWA({
   },
   workbox: {
     globPatterns: ['**/*.{js,css,html,wasm,gltf,bin,jpg,png,json}'],
-    // the animation viewer's preview sets are dev tools, not part of the game
-    globIgnores: ['anim/preview.*', 'anim/p2.*'],
+    // the library set is also used by the rescue mission (the stranded person's moves);
+    // the rope & bar set is only for the moves browser
+    globIgnores: ['anim/p2.*'],
     maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
     navigateFallback: 'index.html',
   },
@@ -60,6 +61,8 @@ export default defineConfig({
   build: {
     // main.js awaits Rapier's WASM init at the top level
     target: 'es2022',
+    // the game, plus the moves browser (anim.html)
+    rollupOptions: { input: { main: path.resolve('index.html'), moves: path.resolve('anim.html') } },
     chunkSizeWarningLimit: 3000,
   },
 });

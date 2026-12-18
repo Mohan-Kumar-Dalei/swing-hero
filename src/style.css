@@ -81,3 +81,6 @@ body.touch #crosshair { display: none; }
 #best { margin-top: 10px; font-size: 13px; color: var(--cyan); }
 
 #clock { font-size: 11px; font-style: normal; font-weight: 600; letter-spacing: 2px; color: #ffffffb0; margin-top: 2px; }
+
+#moves-link { color: #9ff6ff; text-decoration: none; font-size: 14px; padding: 4px 10px; border: 1px solid rgba(159, 246, 255, 0.35); border-radius: 8px; }
+#moves-link:hover { background: rgba(159, 246, 255, 0.12); }

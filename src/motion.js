@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { IX } from './clips.js';
 
 // Hero animation. Everything is procedural, on three ideas:
 //
@@ -76,11 +77,13 @@ const LEAP = [
 ];
 
 // Tricks: pose + spin axis. Turns are whole so the hero always exits upright.
+// `clip` (+ _l/_r when it has a mirror) is a captured move from moves.bin played
+// over [a, b] seconds of it; without the baked set the pose + spin is used.
 export const TRICKS = [
-  { name: 'FRONT TUCK', axis: 'x', turns: 1, time: 0.62, pose: P({ sx: 0.6, nx: 0.35, wH: -2.1, wK: 2.3, fH: -2.0, fK: 2.25, wS: -1.1, wSz: 0.25, wE: -1.5, fS: -1.1, fSz: 0.25, fE: -1.5 }) },
-  { name: 'CORKSCREW', axis: 'y', turns: 2, time: 0.75, pose: P({ sx: -0.1, wH: 0.05, wK: 0.08, fH: 0.15, fK: 0.25, wA: 0.9, fA: 0.9, wS: -0.5, wSz: 0.15, wE: -1.9, fS: -0.5, fSz: 0.15, fE: -1.9 }) },
-  { name: 'LAYOUT BACKFLIP', axis: 'x', turns: -1, time: 0.78, pose: P({ sx: -0.42, nx: -0.45, wH: 0.35, wK: 0.2, fH: 0.28, fK: 0.35, wA: 0.9, fA: 0.9, wS: -0.2, wSz: 1.45, wE: -0.1, fS: -0.2, fSz: 1.45, fE: -0.1 }) },
-  { name: 'SIDE FLIP', axis: 'z', turns: 1, time: 0.7, pose: P({ sx: 0.35, wH: -1.0, wZ: 0.75, wK: 0.5, fH: -1.2, fZ: 0.6, fK: 1.2, wS: -0.9, wSz: 1.0, wE: -0.5, fS: -0.9, fSz: 0.5, fE: -1.2 }) },
+  { name: 'BUTTERFLY KICK', clip: 'butterfly_', a: 0.3, b: 1.32, axis: 'x', turns: 1, time: 0.95, pose: P({ sx: 0.6, nx: 0.35, wH: -2.1, wK: 2.3, fH: -2.0, fK: 2.25, wS: -1.1, wSz: 0.25, wE: -1.5, fS: -1.1, fSz: 0.25, fE: -1.5 }) },
+  { name: 'AERIAL CARTWHEEL', clip: 'cartwheel_g_', a: 0.28, b: 1.05, axis: 'y', turns: 2, time: 0.78, pose: P({ sx: -0.1, wH: 0.05, wK: 0.08, fH: 0.15, fK: 0.25, wA: 0.9, fA: 0.9, wS: -0.5, wSz: 0.15, wE: -1.9, fS: -0.5, fSz: 0.15, fE: -1.9 }) },
+  { name: 'BACKFLIP', clip: 'backflip', a: 0.1, b: 0.56, axis: 'x', turns: -1, time: 0.62, pose: P({ sx: -0.42, nx: -0.45, wH: 0.35, wK: 0.2, fH: 0.28, fK: 0.35, wA: 0.9, fA: 0.9, wS: -0.2, wSz: 1.45, wE: -0.1, fS: -0.2, fSz: 1.45, fE: -0.1 }) },
+  { name: 'SIDE FLIP', clip: 'sideflip_g_', a: 0.27, b: 0.86, axis: 'z', turns: 1, time: 0.68, pose: P({ sx: 0.35, wH: -1.0, wZ: 0.75, wK: 0.5, fH: -1.2, fZ: 0.6, fK: 1.2, wS: -0.9, wSz: 1.0, wE: -0.5, fS: -0.9, fSz: 0.5, fE: -1.2 }) },
   { name: 'DOUBLE TUCK', axis: 'x', turns: 2, time: 0.95, pose: P({ sx: 0.75, nx: 0.4, wH: -2.3, wK: 2.45, fH: -2.25, fK: 2.4, wS: -1.25, wSz: 0.2, wE: -1.6, fS: -1.25, fSz: 0.2, fE: -1.6 }) },
 ];
 export const trickSpin = (t) => { const e = t * t * t * (t * (6 * t - 15) + 10); return e * 0.75 + t * 0.25; };
@@ -170,6 +173,13 @@ function aimShoulder(arm, side, target, el, out) {
 }
 
 // ---------------------------------------------------------------- driver
+// bone weights that leave the arms to the procedural pose (a hand on a line or firing)
+const ARMS_OFF = (() => {
+  const m = new Float32Array(Object.keys(IX).length).fill(1);
+  for (const b of ['clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r']) m[IX[b]] = 0;
+  return m;
+})();
+
 const KEYS = ['pelvisX', 'pelvisY', 'pelvisZ', 'spineX', 'spineY', 'spineZ', 'neckX', 'neckY', 'neckZ',
   'lSh', 'lShY', 'lShZ', 'lEl', 'lWr', 'rSh', 'rShY', 'rShZ', 'rEl', 'rWr',
   'lHip', 'lHipZ', 'lKn', 'lAn', 'rHip', 'rHipZ', 'rKn', 'rAn', 'bodyX', 'bodyY', 'lToe', 'rToe'];
@@ -198,7 +208,15 @@ export class Motion {
   }
 
   // a landing pushes the body down into the legs; the spring brings it back up
-  impact(v) { this.crouch.v += clamp(v * 0.35, 0, 9); }
+  impact(v) { this.crouch.v += clamp(v * 0.35, 0, 9); this.landV = v; this.landAt = this.clock; }
+
+  // is a captured move driving the whole body (rotation included) right now?
+  _bakedMove(p) {
+    const sk = this.hero.skin;
+    if (!sk || !sk.ready || !sk.clips) return false;
+    if (p.name === 'trick') return !!TRICKS[p.variant % TRICKS.length].clip;
+    return p.name === 'roll';
+  }
 
   _chase(k, target, dt, mode) {
     const s = this.ch[k];
@@ -491,7 +509,11 @@ export class Motion {
     hero.body.position.set(C('bodyX'), C('bodyY'), 0);
 
     // ---- spins ----
-    if (p.name === 'roll') hero.body.rotation.set(p.t * TAU, 0, 0);
+    const baked = this._bakedMove(p);
+    if (baked) {
+      const br = hero.body.rotation;
+      br.set(0, 0, 0);
+    } else if (p.name === 'roll') hero.body.rotation.set(p.t * TAU, 0, 0);
     else if (p.name === 'trick') {
       const tr = TRICKS[p.variant % TRICKS.length];
       const a = trickSpin(clamp(p.t, 0, 1)) * TAU * tr.turns * (tr.axis === 'x' ? 1 : side);
@@ -554,10 +576,40 @@ export class Motion {
     const fire = p.shoot ? p.shoot.side : 0;
     sk.grip.l = damp(sk.grip.l, fire > 0 ? 0.15 : holdL ? 1.05 : relax, 16, dt);
     sk.grip.r = damp(sk.grip.r, fire < 0 ? 0.15 : holdR ? 1.05 : relax, 16, dt);
-    // baked clips over the procedural pose: the ground slide and getting up
+    // baked clips over the procedural pose
     let ov = null;
+    const side = p.hand > 0 ? 'l' : 'r';
+    const fade = (t, d, i = 0.08, o = 0.25) => smooth(0, i, t) * (1 - smooth(d - o, d, t));
+    const has = (n) => sk.clips && sk.clips.has(n);
     if (p.name === 'slide') ov = { name: 'slide_in', t: 0.22 + p.t, w: smooth(0, 0.12, p.t) };
     else if (p.name === 'slide-out') ov = { name: 'slide_out', t: p.t, w: 1 - smooth(0.3, 0.45, p.t) };
+    else if (p.name === 'trick') {
+      const tr = TRICKS[p.variant % TRICKS.length];
+      if (tr.clip) {
+        const name = tr.clip.endsWith('_') ? tr.clip + side : tr.clip;
+        const t = clamp(p.t, 0, 1);
+        ov = { name, t: tr.a + (tr.b - tr.a) * t, w: smooth(0, 0.07, t) * (1 - smooth(0.86, 1, t)), air: true };
+      }
+    } else if (p.name === 'roll') {
+      ov = { name: 'roll', t: 0.06 + 0.6 * clamp(p.t, 0, 1), w: 1 - smooth(0.85, 1, p.t) };
+    } else if (p.name === 'idle' && !p.charge) {
+      // just landed: soak it up with a real landing; then breathe, and now and then fold the arms
+      const since = this.clock - (this.landAt ?? -99), hard = (this.landV || 0) > 12;
+      const land = hard ? 'land_hard' : 'land';
+      const arms = holdL || holdR || p.shoot ? ARMS_OFF : null;
+      const list = [];
+      const idleW = smooth(0.15, 0.6, this.since);
+      if (has('idle')) list.push({ name: 'idle', t: this.clock, w: idleW, mask: arms });
+      // fold the arms after standing a while, let go again later (repeats every 16 s)
+      const cyc = (this.since - 6) % 16;
+      if (this.since > 6 && has('idle_fold') && !arms) list.push({ name: 'idle_fold', t: this.clock, w: smooth(0, 0.8, cyc) * (1 - smooth(9, 9.8, cyc)) });
+      // only straight off a landing (not after a roll or a hero landing)
+      if ((this.landV || 0) > 7 && since < 1.25 && since - this.since < 0.15 && has(land)) {
+        const d = sk.clips.clips[land].dur;
+        list.push({ name: land, t: since, w: fade(since, Math.min(d, 1.25), 0.05, 0.4), mask: arms });
+      }
+      ov = list.length ? list : null;
+    }
     sk.overlay = ov;
     sk.update();
   }

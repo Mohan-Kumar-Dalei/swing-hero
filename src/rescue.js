@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CITY } from './config.js';
+import { Civilian } from './civilian.js';
+import { ClipBank } from './clips.js';
 
 // ROOFTOP RESCUE: someone is stranded on a high roof. Swing over, land next to
 // them and grab them (G), then carry them piggyback to the green medic pad down
@@ -85,9 +87,17 @@ export class Rescue {
     scene.add(this.drop);
 
     // the person to rescue, with an orange beam over them so they can be found
-    this.civ = civilian();
+    // the person: a real body once it has loaded (the block figure stands in until then)
+    this.person = new Civilian(scene);
+    this.box = civilian();
+    this.person.group.add(this.box);
+    this.civ = this.person.group;
     this.civ.visible = false;
     scene.add(this.civ);
+    this.thanksT = 0;
+    this.person.load('./models/toofan/toofan_body.gltf', new ClipBank().load('./anim/preview'))
+      .then(() => this.box.removeFromParent())
+      .catch((e) => console.warn('Rescue: real person failed to load, using the block figure', e));
     this.civBeam = new THREE.Mesh(
       new THREE.CylinderGeometry(1.2, 1.2, 200, 16, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
@@ -135,6 +145,9 @@ export class Rescue {
     const drop = this._pickDrop(roof);
     const path = Math.hypot(at.x - player.pos.x, at.z - player.pos.z) + at.distanceTo(drop);
     this.active = { phase: 'reach', at, drop, time: Math.round(14 + path / 13), elapsed: 0 };
+    this.thanksT = 0;
+    this.person.drop();
+    this.person.setMode('call');
     this.civ.position.copy(at);
     this.civ.rotation.set(0, Math.atan2(player.pos.x - at.x, player.pos.z - at.z), 0);
     this.scene.add(this.civ);
@@ -149,7 +162,8 @@ export class Rescue {
   }
 
   _pose(name, t) {
-    const { legL, legR, shinL, shinR, armL, armR } = this.civ.userData;
+    if (this.person.ready) return;
+    const { legL, legR, shinL, shinR, armL, armR } = this.box.userData;
     if (name === 'wave') {
       legL.rotation.set(0, 0, 0); legR.rotation.set(0, 0, 0);
       shinL.rotation.set(0, 0, 0); shinR.rotation.set(0, 0, 0);
@@ -167,10 +181,15 @@ export class Rescue {
     a.phase = 'carry';
     this.civBeam.visible = false;
     // ride on the hero's back: hero forward is +z in its own space
-    player.hero.body.add(this.civ);
-    this.civ.position.set(0, -0.72, -0.32);
-    this.civ.rotation.set(0.12, 0, 0);
-    this._pose('carry', 0);
+    if (this.person.ready) {
+      this.civ.rotation.set(0, 0, 0);
+      this.person.carry(player.hero);
+    } else {
+      player.hero.body.add(this.civ);
+      this.civ.position.set(0, -0.72, -0.32);
+      this.civ.rotation.set(0.12, 0, 0);
+      this._pose('carry', 0);
+    }
     this.score.add('GRABBED', 150);
     this.sound.play('ring');
     this.hud.popup('HOLD ON TIGHT!');
@@ -179,9 +198,20 @@ export class Rescue {
   _end(win) {
     const a = this.active;
     this.active = null;
-    this.civ.removeFromParent();
-    this.civ.visible = false;
+    this.person.drop();
     this.civBeam.visible = false;
+    if (win && this.person.ready) {
+      // set them down on the pad, facing the hero, for a thank-you wave
+      this.scene.add(this.civ);
+      this.civ.position.copy(a.drop).setY(0.3);
+      this.civ.quaternion.identity();
+      this.civ.rotation.set(0, Math.atan2(this._last.x - a.drop.x, this._last.z - a.drop.z) + Math.PI * 0.15, 0);
+      this.person.setMode('thanks');
+      this.thanksT = 3.5;
+    } else {
+      this.civ.removeFromParent();
+      this.civ.visible = false;
+    }
     this.drop.visible = false;
     this.beacon.forEach((b) => (b.visible = true));
     this.hud.mission(null);
@@ -205,6 +235,12 @@ export class Rescue {
   // returns true when it wants the G prompt for itself
   update(dt, player, inp, camera) {
     const a = this.active;
+    (this._last || (this._last = new THREE.Vector3())).copy(player.pos);
+    if (this.thanksT > 0) {
+      this.thanksT -= dt;
+      this.person.update(dt);
+      if (this.thanksT <= 0 && !this.active) { this.civ.removeFromParent(); this.civ.visible = false; }
+    }
     if (!a) return false;
     a.time -= dt;
     a.elapsed += dt;
@@ -215,6 +251,8 @@ export class Rescue {
       this._pose('wave', t);
       this.civ.rotation.y = Math.atan2(player.pos.x - a.at.x, player.pos.z - a.at.z);
       const d = this._v.copy(a.at).setY(a.at.y + 1).distanceTo(player.pos);
+      this.person.setMode(d < 18 ? 'yes' : 'call');
+      this.person.update(dt);
       if (d < GRAB_R) {
         prompt = 'Press G to grab them';
         if (inp.interactPressed) this._grab(player);
@@ -222,6 +260,7 @@ export class Rescue {
       target = this._v.copy(a.at).setY(a.at.y + 2);
       goal = 'Reach the stranded person';
     } else {
+      this.person.update(dt);
       const dx = player.pos.x - a.drop.x, dz = player.pos.z - a.drop.z;
       if (dx * dx + dz * dz < PAD_R * PAD_R && player.pos.y - a.drop.y < PAD_H) { this._end(true); return false; }
       target = this._v.copy(a.drop).setY(2);
